@@ -1,6 +1,6 @@
 [versions]
 kotlin = "2.4.21"
-detekt = "2.0.0-alpha.6"
+detekt = "2.0.0-alpha.7"
 arrow = "2.3.0.1"
 coroutines = "1.11.0"
 
