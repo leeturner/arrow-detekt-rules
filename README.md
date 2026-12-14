@@ -32,11 +32,12 @@ arrow:
 
 Each release is built for one detekt version, since a rule set built against one detekt API may not load in another. Use the release that matches your detekt version.
 
-| arrow-detekt-rules | detekt |
-|--------------------|--------|
-| 0.1.0 – 0.3.0 | 2.0.0-alpha.6 |
+| arrow-detekt-rules | detekt | Kotlin |
+|--------------------|--------|--------|
+| 0.1.0 – 0.3.0 | 2.0.0-alpha.6 | 2.4.21 |
+| 0.4.0 | 2.0.0-alpha.8 | 2.5.0 |
 
-These releases are built with Kotlin 2.4.21 for Java 17 and later, and tested against Arrow 2.2 and 2.3.
+Releases are built for Java 17 and later, and tested against Arrow 2.2 and 2.3.
 
 ## Rules
 

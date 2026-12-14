@@ -7,9 +7,15 @@ import dev.detekt.api.Finding
 import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
 import dev.detekt.api.config
-import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.components.resolveToCall
+import org.jetbrains.kotlin.analysis.api.expressions.expressionType
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.session.analyze
+import org.jetbrains.kotlin.analysis.api.symbols.allOverriddenSymbols
+import org.jetbrains.kotlin.analysis.api.types.KaStandardTypeClassIds
+import org.jetbrains.kotlin.analysis.api.types.classId
+import org.jetbrains.kotlin.analysis.api.types.lowerBoundIfFlexible
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -109,6 +115,6 @@ private val COMPARISONS = mapOf(
 private fun isFloatingPoint(comparison: KtBinaryExpression): Boolean = analyze(comparison) {
     listOfNotNull(comparison.left, comparison.right).any { operand ->
         val type = operand.expressionType?.lowerBoundIfFlexible() ?: return@analyze true
-        type.isDoubleType || type.isFloatType
+        type.classId == KaStandardTypeClassIds.DOUBLE || type.classId == KaStandardTypeClassIds.FLOAT
     }
 }

@@ -7,10 +7,14 @@ import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
-import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.expressions.returnType
+import org.jetbrains.kotlin.analysis.api.renderer.render
 import org.jetbrains.kotlin.analysis.api.renderer.types.impl.KaTypeRendererForSource
+import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.analysis.api.types.KaType
+import org.jetbrains.kotlin.analysis.api.types.allSupertypes
+import org.jetbrains.kotlin.analysis.api.types.isSubtypeOf
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.psi.KtCallableDeclaration
 import org.jetbrains.kotlin.psi.KtNamedFunction
@@ -47,7 +51,8 @@ class NoNestedEither(config: Config) :
 }
 
 // Checks the Either supertype, so Either.Right<Either<...>> and type aliases count
-private fun KaSession.isNestedEither(type: KaType): Boolean {
+context(_: KaSession)
+private fun isNestedEither(type: KaType): Boolean {
     val either = (listOf(type) + type.allSupertypes).firstOrNull { (it as? KaClassType)?.classId == EITHER } as? KaClassType
     val right = either?.typeArguments?.getOrNull(1)?.type ?: return false
     return right.isSubtypeOf(EITHER)
