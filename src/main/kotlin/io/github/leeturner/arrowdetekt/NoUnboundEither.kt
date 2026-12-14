@@ -7,12 +7,20 @@ import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
 import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
-import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.components.resolveToCall
+import org.jetbrains.kotlin.analysis.api.components.scopeContext
+import org.jetbrains.kotlin.analysis.api.expressions.expressionType
+import org.jetbrains.kotlin.analysis.api.expressions.isUsedAsExpression
+import org.jetbrains.kotlin.analysis.api.resolution.resolveSuccessfulSymbol
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
-import org.jetbrains.kotlin.idea.references.mainReference
+import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.types.KaFunctionType
+import org.jetbrains.kotlin.analysis.api.types.KaStandardTypeClassIds
 import org.jetbrains.kotlin.analysis.api.types.KaType
+import org.jetbrains.kotlin.analysis.api.types.classId
+import org.jetbrains.kotlin.analysis.api.types.isNullable
+import org.jetbrains.kotlin.analysis.api.types.isSubtypeOf
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtArrayAccessExpression
@@ -69,7 +77,8 @@ private fun message(type: String, statement: KtExpression, bind: String): String
     }
 }
 
-private fun KaSession.bindableName(type: KaType): String? = when {
+context(_: KaSession)
+private fun bindableName(type: KaType): String? = when {
     type is KaFunctionType && type.receiverType?.isSubtypeOf(RAISE) == true -> "Effect"
     else -> BINDABLE.firstOrNull { (_, id) -> type.isSubtypeOf(id) }?.first
 }
@@ -77,20 +86,23 @@ private fun KaSession.bindableName(type: KaType): String? = when {
 private val PEEKS = setOf("arrow.core.Either.onRight", "arrow.core.Either.onLeft", "arrow.core.Option.onSome", "arrow.core.Option.onNone")
 
 // `r.onRight { }` hands back r itself, so when r is used later its error isn't dropped here
-private fun KaSession.peeksAtValueUsedLater(expression: KtExpression): Boolean {
+@OptIn(KaExperimentalApi::class) // resolveSuccessfulSymbol
+context(_: KaSession)
+private fun peeksAtValueUsedLater(expression: KtExpression): Boolean {
     var receiver = expression
     while (receiver is KtQualifiedExpression && isPeek(receiver)) receiver = receiver.receiverExpression
     if (receiver === expression || receiver !is KtNameReferenceExpression) return false
     val name = receiver.getReferencedName()
-    val symbol = receiver.mainReference.resolveToSymbol() ?: return false
+    val symbol = receiver.resolveSuccessfulSymbol() ?: return false
     return expression.containingKtFile.collectDescendantsOfType<KtNameReferenceExpression> {
         it.textOffset > expression.textRange.endOffset && it.getReferencedName() == name
-    }.any { it.mainReference.resolveToSymbol() == symbol }
+    }.any { it.resolveSuccessfulSymbol() == symbol }
 }
 
 // `x.onLeft { raise(it) }` can't fall through, so no Left gets past it; peeks after it hand back the same value
 // ponytail: only peeks after it, so `x.onLeft { raise(it) }.map { }` is still reported; follow map too if that turns up
-private fun KaSession.exitsOnError(expression: KtExpression): Boolean {
+context(_: KaSession)
+private fun exitsOnError(expression: KtExpression): Boolean {
     var call = expression
     while (call is KtQualifiedExpression) {
         val name = peekName(call)?.takeIf { it in PEEKS } ?: return false
@@ -100,16 +112,19 @@ private fun KaSession.exitsOnError(expression: KtExpression): Boolean {
     return false
 }
 
-private fun KaSession.lambdaExits(call: KtCallExpression): Boolean {
+context(_: KaSession)
+private fun lambdaExits(call: KtCallExpression): Boolean {
     val lambda = call.valueArguments.lastOrNull()?.getArgumentExpression() as? KtLambdaExpression ?: return false
-    return lambda.bodyExpression?.statements?.lastOrNull()?.expressionType?.isNothingType == true
+    return lambda.bodyExpression?.statements?.lastOrNull()?.expressionType?.classId == KaStandardTypeClassIds.NOTHING
 }
 
 private val ERROR_PEEKS = setOf("arrow.core.Either.onLeft", "arrow.core.Option.onNone")
 
-private fun KaSession.peekName(call: KtQualifiedExpression): String? =
+context(_: KaSession)
+private fun peekName(call: KtQualifiedExpression): String? =
     (call.selectorExpression as? KtCallExpression)?.resolveToCall()?.successfulFunctionCallOrNull()
         ?.symbol?.callableId?.asSingleFqName()?.asString()
 
-private fun KaSession.isPeek(call: KtQualifiedExpression): Boolean = peekName(call) in PEEKS
+context(_: KaSession)
+private fun isPeek(call: KtQualifiedExpression): Boolean = peekName(call) in PEEKS
 

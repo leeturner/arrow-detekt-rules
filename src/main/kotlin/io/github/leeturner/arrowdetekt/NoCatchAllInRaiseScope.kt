@@ -7,18 +7,25 @@ import dev.detekt.api.Entity
 import dev.detekt.api.Finding
 import dev.detekt.api.RequiresAnalysisApi
 import dev.detekt.api.Rule
+import org.jetbrains.kotlin.analysis.api.KaExperimentalApi
 import org.jetbrains.kotlin.analysis.api.KaSession
-import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.components.buildClassType
+import org.jetbrains.kotlin.analysis.api.components.resolveToCall
+import org.jetbrains.kotlin.analysis.api.expressions.expressionType
+import org.jetbrains.kotlin.analysis.api.expressions.returnType
 import org.jetbrains.kotlin.analysis.api.resolution.KaExplicitReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.KaImplicitReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.KaReceiverValue
 import org.jetbrains.kotlin.analysis.api.resolution.KaSmartCastedReceiverValue
+import org.jetbrains.kotlin.analysis.api.resolution.resolveSuccessfulSymbol
 import org.jetbrains.kotlin.analysis.api.resolution.successfulFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.session.analyze
 import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaReceiverParameterSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbol
-import org.jetbrains.kotlin.idea.references.mainReference
+import org.jetbrains.kotlin.analysis.api.types.isSubtypeOf
+import org.jetbrains.kotlin.analysis.api.types.type
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -267,7 +274,8 @@ private fun raisesOutside(call: KtCallExpression, body: KtElement): Boolean = an
 
 // ---- Where a Raise comes from ----------------------------------------------------------------
 
-private fun KaSession.providedInside(receiver: KaReceiverValue, body: KtElement): Boolean =
+context(_: KaSession)
+private fun providedInside(receiver: KaReceiverValue, body: KtElement): Boolean =
     when (val value = (receiver as? KaSmartCastedReceiverValue)?.original ?: receiver) {
         is KaImplicitReceiverValue -> declaredInside(value.symbol, body)
         is KaExplicitReceiverValue -> expressionProvidedInside(value.expression, body)
@@ -275,17 +283,20 @@ private fun KaSession.providedInside(receiver: KaReceiverValue, body: KtElement)
     }
 
 // `this`, `this@label` or a name: follow it to its declaration. Anything else counts as outside.
-private fun KaSession.expressionProvidedInside(expression: KtExpression, body: KtElement): Boolean {
+@OptIn(KaExperimentalApi::class) // resolveSuccessfulSymbol
+context(_: KaSession)
+private fun expressionProvidedInside(expression: KtExpression, body: KtElement): Boolean {
     val symbol = when (expression) {
-        is KtThisExpression -> expression.instanceReference.mainReference.resolveToSymbol()
-        is KtNameReferenceExpression -> expression.mainReference.resolveToSymbol()
+        is KtThisExpression -> expression.resolveSuccessfulSymbol()
+        is KtNameReferenceExpression -> expression.resolveSuccessfulSymbol()
         else -> null
     } ?: return false
     return declaredInside(symbol, body)
 }
 
 // ponytail: a local `val r = this` inside [body] counts as inside even if `this` is an outer scope
-private fun KaSession.declaredInside(symbol: KaSymbol, body: KtElement): Boolean {
+context(_: KaSession)
+private fun declaredInside(symbol: KaSymbol, body: KtElement): Boolean {
     val declaration = (symbol as? KaReceiverParameterSymbol)?.owningCallableSymbol?.psi ?: symbol.psi ?: return false
     if (!PsiTreeUtil.isAncestor(body, declaration, false)) return false
     return declaration !is KtFunctionLiteral || opensFreshRaise(declaration, body)
@@ -294,7 +305,8 @@ private fun KaSession.declaredInside(symbol: KaSymbol, body: KtElement): Boolean
 // A lambda opens its own Raise scope (`either { }`, `recover { }`) unless the call it is passed to
 // hands it an existing Raise: as a receiver (`r.run { }`, `T.runCatching { }` inside a Raise scope)
 // or an argument (`with(r) { }`). Then the Raise comes from wherever that one does.
-private fun KaSession.opensFreshRaise(literal: KtFunctionLiteral, body: KtElement): Boolean {
+context(_: KaSession)
+private fun opensFreshRaise(literal: KtFunctionLiteral, body: KtElement): Boolean {
     val (call, _) = argumentOf(literal) ?: return true
     val resolved = call.resolveToCall()?.successfulFunctionCallOrNull() ?: return true
     val receivers = listOfNotNull(resolved.dispatchReceiver, resolved.extensionReceiver).filter { it.type.isSubtypeOf(RAISE) }

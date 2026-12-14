@@ -321,6 +321,13 @@ class NoCatchAllInRaiseScopeTest {
         assertEquals(0, findings.size)
     }
 
+    @Test
+    fun ignoresWithOnNamedRaiseDeclaredInsideTry() {
+        val findings = lint("fun f() = try { either<E, Unit> { val r = this; with(r) { raise(E) } } } catch (e: Exception) { null }")
+
+        assertEquals(0, findings.size)
+    }
+
     // Explicit `this` receivers
     @Test
     fun ignoresLabelledThisOfScopeOpenedInsideTry() {
