@@ -17,6 +17,19 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.core)
     testImplementation(kotlin("test"))
     testRuntimeOnly(libs.junit.platform.launcher)
+
+    // detekt-test brings in the Kotlin analysis API, which pulls in old Guava and OpenTelemetry; keep them past the open advisories
+    constraints {
+        testImplementation(libs.guava)
+        testImplementation(libs.opentelemetry.api)
+    }
+}
+
+// The analysis API also pulls in org.lz4:lz4-java, which is abandoned with open advisories; its fixes ship in the at.yawk.lz4 fork
+configurations.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("org.lz4:lz4-java")).using(module(libs.lz4.java.get().toString()))
+    }
 }
 
 java {
